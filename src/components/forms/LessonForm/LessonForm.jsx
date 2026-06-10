@@ -89,7 +89,7 @@ function LessonForm({setActiveTab}) {
                             selected={field.value}
                             onChange={(date) => {
                                 if (date) {
-                                    date.setHours(12, 0, 0, 0);
+                                    date.setHours(21, 0, 0, 0);
                                 }
                                 field.onChange(date);
                             }}
