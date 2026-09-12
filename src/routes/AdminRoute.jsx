@@ -6,7 +6,7 @@ function AdminRoute({ element }) {
     const { isAuth, user } = useContext(AuthContext);
 
     if (!isAuth) {
-        return <Navigate to="/login" />;
+        return <Navigate to="/inloggen" />;
     }
 
     if (!user.roles.includes("ROLE_ADMIN")) {

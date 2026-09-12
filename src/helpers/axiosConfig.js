@@ -7,7 +7,7 @@ const refreshAxios = axios.create({
     withCredentials: true
 });
 
-export function setupAxiosInterceptors(getAccessToken, setAccessToken, logout) {
+export function setupAxiosInterceptors(getAccessToken, setAccessToken, clearAuth) {
     if (isSetup) return;
     isSetup = true;
 
@@ -36,7 +36,7 @@ export function setupAxiosInterceptors(getAccessToken, setAccessToken, logout) {
             const originalRequest = error.config;
 
             if (originalRequest?.url?.includes("/auth/refresh")) {
-                logout();
+                clearAuth();
                 return Promise.reject(error);
             }
 
@@ -55,7 +55,7 @@ export function setupAxiosInterceptors(getAccessToken, setAccessToken, logout) {
                     return axios(originalRequest);
 
                 } catch (refreshError) {
-                    logout();
+                    clearAuth();
                     return Promise.reject(refreshError);
                 }
             }

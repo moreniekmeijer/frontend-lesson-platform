@@ -18,6 +18,18 @@ function AuthContextProvider({children}) {
     const navigate = useNavigate();
 
     const logoutRef = useRef();
+    const clearAuthRef = useRef();
+
+    const clearAuth = useCallback(() => {
+        setAuth({
+            isAuth: false,
+            user: null,
+            accessToken: null,
+            status: 'done',
+        });
+    }, []);
+
+    clearAuthRef.current = clearAuth;
 
     const logout = useCallback(async () => {
         try {
@@ -29,15 +41,10 @@ function AuthContextProvider({children}) {
         } catch (e) {
             console.warn("Logout API failed:", e);
         } finally {
-            setAuth({
-                isAuth: false,
-                user: null,
-                accessToken: null,
-                status: 'done',
-            });
+            clearAuth();
             navigate('/inloggen');
         }
-    }, [navigate]);
+    }, [navigate, clearAuth]);
 
     logoutRef.current = logout;
 
@@ -48,7 +55,7 @@ function AuthContextProvider({children}) {
         setupAxiosInterceptors(
             () => authRef.current.accessToken,
             token => setAuth(prev => ({ ...prev, accessToken: token })),
-            () => logoutRef.current()
+            () => clearAuthRef.current()
         );
     }, []);
 

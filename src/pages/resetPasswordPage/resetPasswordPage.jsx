@@ -22,7 +22,7 @@ function ResetPasswordPage() {
                 newPassword: data.password,
             });
             setMessage("Je wachtwoord is succesvol gewijzigd. Je kunt nu inloggen.");
-            setTimeout(() => navigate("/login"), 2500);
+            setTimeout(() => navigate("/inloggen"), 2500);
         } catch (err) {
             if (err.response && err.response.status === 400) {
                 setError("De resetlink is ongeldig of verlopen.");

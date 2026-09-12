@@ -6,7 +6,7 @@ function PrivateRoute({ element }) {
     const { isAuth } = useContext(AuthContext);
 
     if (!isAuth) {
-        return <Navigate to="/login" />;
+        return <Navigate to="/inloggen" />;
     }
 
     return element;
