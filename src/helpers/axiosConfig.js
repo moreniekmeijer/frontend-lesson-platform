@@ -1,37 +1,70 @@
 import axios from "axios";
 
-let isSetup = false;
-
-const refreshAxios = axios.create({
-    baseURL: import.meta.env.VITE_API_URL,
+export const refreshAxios = axios.create({
+    baseURL: import.meta.env?.VITE_API_URL,
     withCredentials: true
 });
 
+let refreshPromise = null;
+
+function setAuthorizationHeader(config, token) {
+    if (!config.headers) {
+        config.headers = {};
+    }
+    if (typeof config.headers.set === "function") {
+        config.headers.set("Authorization", `Bearer ${token}`);
+    } else {
+        config.headers.Authorization = `Bearer ${token}`;
+    }
+}
+
+function isAuthEndpoint(url = "") {
+    return (
+        url.includes("/auth/refresh") ||
+        url.includes("/auth/authenticate") ||
+        url.includes("/auth/logout")
+    );
+}
+
+/**
+ * Deduplicates concurrent refresh calls so only one /auth/refresh request is
+ * in flight at a time, preventing refresh-token-rotation race conditions.
+ */
+export function refreshAccessToken() {
+    if (!refreshPromise) {
+        refreshPromise = refreshAxios
+            .post("/auth/refresh", {})
+            .then(response => {
+                const newToken = response.data?.jwt;
+                if (!newToken) {
+                    const err = new Error("Missing jwt in refresh response");
+                    err.isInvalidRefreshResponse = true;
+                    throw err;
+                }
+                return newToken;
+            })
+            .finally(() => {
+                refreshPromise = null;
+            });
+    }
+    return refreshPromise;
+}
+
 export function setupAxiosInterceptors(getAccessToken, setAccessToken, clearAuth) {
-    if (isSetup) return;
-    isSetup = true;
-
-    axios.interceptors.request.use(config => {
-        if (config._retry) {
-            config.withCredentials = true;
-            return config;
-        }
-
-        const token = getAccessToken();
-
-        if (token) {
-            config.headers.Authorization = `Bearer ${token}`;
-        } else {
+    const requestInterceptor = axios.interceptors.request.use(config => {
+        if (!config._retry) {
+            const token = getAccessToken();
+            if (token) {
+                setAuthorizationHeader(config, token);
+            }
         }
 
         config.withCredentials = true;
         return config;
     });
 
-    axios.interceptors.response.use(
-        response => {
-            return response;
-        },
+    const responseInterceptor = axios.interceptors.response.use(
+        response => response,
         async error => {
             const originalRequest = error.config;
 
@@ -40,26 +73,39 @@ export function setupAxiosInterceptors(getAccessToken, setAccessToken, clearAuth
                 return Promise.reject(error);
             }
 
-            if (error.response?.status === 401 && !originalRequest?._retry) {
+            if (
+                error.response?.status === 401 &&
+                originalRequest &&
+                !originalRequest._retry &&
+                !isAuthEndpoint(originalRequest.url)
+            ) {
                 originalRequest._retry = true;
 
                 try {
-                    const response = await refreshAxios.post('/auth/refresh', {});
-
-                    const newToken = response.data.jwt;
-
+                    const newToken = await refreshAccessToken();
                     setAccessToken(newToken);
-
-                    originalRequest.headers.Authorization = `Bearer ${newToken}`;
-
+                    setAuthorizationHeader(originalRequest, newToken);
                     return axios(originalRequest);
-
                 } catch (refreshError) {
-                    clearAuth();
+                    const status = refreshError?.response?.status;
+                    if (
+                        refreshError?.isInvalidRefreshResponse ||
+                        status === 400 ||
+                        status === 401 ||
+                        status === 403
+                    ) {
+                        clearAuth();
+                    }
                     return Promise.reject(refreshError);
                 }
             }
+
             return Promise.reject(error);
         }
     );
+
+    return () => {
+        axios.interceptors.request.eject(requestInterceptor);
+        axios.interceptors.response.eject(responseInterceptor);
+    };
 }

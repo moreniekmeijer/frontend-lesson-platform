@@ -2,7 +2,7 @@ import {createContext, useCallback, useEffect, useRef, useState} from 'react';
 import {useNavigate} from 'react-router-dom';
 import {jwtDecode} from "jwt-decode";
 import axios from "axios";
-import {setupAxiosInterceptors} from "../helpers/axiosConfig.js";
+import {refreshAccessToken, setupAxiosInterceptors} from "../helpers/axiosConfig.js";
 import Loader from '../components/loader/Loader';
 
 
@@ -16,20 +16,34 @@ function AuthContextProvider({children}) {
         status: 'pending',
     });
     const navigate = useNavigate();
+    const navigateRef = useRef(navigate);
+    navigateRef.current = navigate;
 
-    const logoutRef = useRef();
-    const clearAuthRef = useRef();
+    const authRef = useRef(auth);
+    authRef.current = auth;
 
     const clearAuth = useCallback(() => {
-        setAuth({
+        const nextAuth = {
             isAuth: false,
             user: null,
             accessToken: null,
             status: 'done',
-        });
+        };
+        authRef.current = nextAuth;
+        setAuth(nextAuth);
     }, []);
 
+    const clearAuthRef = useRef(clearAuth);
     clearAuthRef.current = clearAuth;
+
+    const updateAccessToken = useCallback((token) => {
+        if (authRef.current.accessToken === token) return;
+        authRef.current = {
+            ...authRef.current,
+            accessToken: token,
+        };
+        setAuth(prev => ({ ...prev, accessToken: token }));
+    }, []);
 
     const logout = useCallback(async () => {
         try {
@@ -42,68 +56,21 @@ function AuthContextProvider({children}) {
             console.warn("Logout API failed:", e);
         } finally {
             clearAuth();
-            navigate('/inloggen');
+            navigateRef.current('/inloggen');
         }
-    }, [navigate, clearAuth]);
+    }, [clearAuth]);
 
-    logoutRef.current = logout;
-
-    const authRef = useRef(auth);
-    authRef.current = auth;
-
-    useEffect(() => {
-        setupAxiosInterceptors(
-            () => authRef.current.accessToken,
-            token => setAuth(prev => ({ ...prev, accessToken: token })),
-            () => clearAuthRef.current()
-        );
-    }, []);
-
-    useEffect(() => {
-        async function silentLogin() {
-            try {
-                const response = await axios.post(
-                    `${import.meta.env.VITE_API_URL}/auth/refresh`,
-                    {},
-                    { withCredentials: true }
-                );
-                login(response.data.jwt, null);
-            } catch {
-                setAuth({
-                    isAuth: false,
-                    user: null,
-                    accessToken: null,
-                    status: 'done',
-                });
-            }
-        }
-
-        silentLogin();
-    }, []);
-
-    function login(accessToken, redirectUrl) {
-        const decoded = jwtDecode(accessToken);
-
-        setAuth(prev => ({
-            ...prev,
-            accessToken
-        }));
-
-        void fetchUserData(decoded.sub, accessToken, redirectUrl);
-    }
-
-    async function fetchUserData(id, token, redirectUrl) {
+    const fetchUserData = useCallback(async (id, token, redirectUrl) => {
         try {
             const response = await axios.get(`${import.meta.env.VITE_API_URL}/users/${id}`, {
-                    headers: {
-                        Authorization: `Bearer ${token}`
-                    }
-                });
+                headers: {
+                    Authorization: `Bearer ${token}`
+                }
+            });
 
             const userData = response.data;
-
-            setAuth(prev => ({
-                ...prev,
+            const latestToken = authRef.current.accessToken ?? token;
+            const nextAuth = {
                 isAuth: true,
                 user: {
                     id: userData.id,
@@ -111,25 +78,58 @@ function AuthContextProvider({children}) {
                     fullName: userData.fullName,
                     roles: userData.authorities ?? [],
                 },
+                accessToken: latestToken,
                 status: "done",
-            }));
+            };
+
+            authRef.current = nextAuth;
+            setAuth(nextAuth);
 
             if (redirectUrl) {
-                navigate(redirectUrl);
+                navigateRef.current(redirectUrl);
             }
-
         } catch (e) {
             console.error(e);
-            if (e.response?.status === 404 || e.response?.status === 403) {
-                setAuth({
-                    isAuth: false,
-                    user: null,
-                    accessToken: null,
-                    status: 'done',
-                });
+            clearAuth();
+        }
+    }, [clearAuth]);
+
+    const login = useCallback((accessToken, redirectUrl) => {
+        const decoded = jwtDecode(accessToken);
+        updateAccessToken(accessToken);
+        return fetchUserData(decoded.sub, accessToken, redirectUrl);
+    }, [updateAccessToken, fetchUserData]);
+
+    useEffect(() => {
+        return setupAxiosInterceptors(
+            () => authRef.current.accessToken,
+            updateAccessToken,
+            () => clearAuthRef.current()
+        );
+    }, [updateAccessToken]);
+
+    useEffect(() => {
+        let isCancelled = false;
+
+        async function silentLogin() {
+            try {
+                const token = await refreshAccessToken();
+                if (!isCancelled) {
+                    await login(token, null);
+                }
+            } catch {
+                if (!isCancelled) {
+                    clearAuth();
+                }
             }
         }
-    }
+
+        void silentLogin();
+
+        return () => {
+            isCancelled = true;
+        };
+    }, [login, clearAuth]);
 
     const contextData = {
         ...auth,
