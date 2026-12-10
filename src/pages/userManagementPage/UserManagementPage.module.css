@@ -21,3 +21,28 @@
     display: flex;
     gap: 0.5rem;
 }
+
+.groupOptions {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.groupOption {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.groupOption input[type="checkbox"] {
+    width: auto;
+    cursor: pointer;
+    accent-color: var(--first-accent-color);
+}
+
+.errorMessage {
+    color: var(--danger-color);
+    margin-bottom: 0.5rem;
+}
